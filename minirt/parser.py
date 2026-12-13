@@ -47,10 +47,13 @@ def _direction(value: str, line: int) -> Vec3:
     if any(not -1.0 <= component <= 1.0 for component in (x, y, z)):
         raise SceneError("Direction components must be in [-1, 1]", line)
 
-    length = hypot(x, y, z)
+    scale = max(abs(x), abs(y), abs(z))
 
-    if length == 0:
+    if scale == 0:
         raise SceneError("Direction must not be zero", line)
+
+    x, y, z = x / scale, y / scale, z / scale
+    length = hypot(x, y, z)
 
     return x / length, y / length, z / length
 
@@ -88,6 +91,13 @@ def _positive(value: str, name: str, line: int) -> float:
         raise SceneError(f"{name} must be positive", line)
 
     return result
+
+
+def _radius(value: str, line: int) -> float:
+    radius = _positive(value, "Diameter", line) / 2
+    if radius == 0:
+        raise SceneError("Diameter is too small to represent a positive radius", line)
+    return radius
 
 
 def _fov(value: str, line: int) -> float:
@@ -167,7 +177,7 @@ def parse_scene_text(text: str) -> Scene:
                 objects.append(
                     Sphere(
                         center=_vector(fields[1], line),
-                        radius=_positive(fields[2], "Diameter", line) / 2,
+                        radius=_radius(fields[2], line),
                         color=_color(fields[3], line),
                     )
                 )
@@ -190,7 +200,7 @@ def parse_scene_text(text: str) -> Scene:
                     Cylinder(
                         center=_vector(fields[1], line),
                         axis=_direction(fields[2], line),
-                        radius=_positive(fields[3], "Diameter", line) / 2,
+                        radius=_radius(fields[3], line),
                         height=_positive(fields[4], "Height", line),
                         color=_color(fields[5], line),
                     )
