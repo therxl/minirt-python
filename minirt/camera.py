@@ -1,8 +1,10 @@
-
 """Perspective camera and primary ray generation."""
 
 from dataclasses import dataclass, field
 from math import isfinite, radians, tan
+
+import numpy as np
+from numpy.typing import NDArray
 
 from minirt.math3d import add, cross, normalize, scale
 from minirt.ray import Ray
@@ -36,7 +38,7 @@ class PerspectiveCamera:
 
         world_up: Vec3 = (0.0, 1.0, 0.0)
 
-        if abs(forward[1]) > 0.999:
+        if forward[0] == 0.0 and forward[2] == 0.0:
             world_up = (0.0, 0.0, 1.0)
 
         right = normalize(cross(world_up, forward))
@@ -59,13 +61,9 @@ class PerspectiveCamera:
         if not 0 <= x < self.width or not 0 <= y < self.height:
             raise ValueError("Pixel coordinates are outside the image")
 
-        screen_x = (
-            2.0 * (x + 0.5) / self.width - 1.0
-        ) * self.half_width
+        screen_x = (2.0 * (x + 0.5) / self.width - 1.0) * self.half_width
 
-        screen_y = (
-            1.0 - 2.0 * (y + 0.5) / self.height
-        ) * self.half_height
+        screen_y = (1.0 - 2.0 * (y + 0.5) / self.height) * self.half_height
 
         direction = add(
             self.forward,
@@ -76,3 +74,15 @@ class PerspectiveCamera:
         )
 
         return Ray(self.camera.position, direction)
+
+    def ray_directions(self) -> NDArray[np.float64]:
+        """Return unit directions in image order (height, width, 3)."""
+        x = (2 * (np.arange(self.width) + 0.5) / self.width - 1) * self.half_width
+        y = (1 - 2 * (np.arange(self.height) + 0.5) / self.height) * self.half_height
+        directions = (
+            np.asarray(self.forward)
+            + x[None, :, None] * self.right
+            + y[:, None, None] * self.up
+        )
+        directions /= np.linalg.norm(directions, axis=-1, keepdims=True)
+        return directions

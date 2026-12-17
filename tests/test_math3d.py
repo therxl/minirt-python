@@ -36,7 +36,9 @@ def test_distance() -> None:
     assert distance((1, 2, 3), (4, 6, 3)) == 5
 
 
-@pytest.mark.parametrize("v", [(3, 4, 0), (5e-324, 5e-324, 0), (1.7e308, 1.7e308, 0), (-1, 0, 0)])
+@pytest.mark.parametrize(
+    "v", [(3, 4, 0), (5e-324, 5e-324, 0), (1.7e308, 1.7e308, 0), (-1, 0, 0)]
+)
 def test_normalize(v: Vec3) -> None:
     assert length(normalize(v)) == pytest.approx(1)
 
