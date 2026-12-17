@@ -1,0 +1,221 @@
+"""Nearest intersections for normalized rays and shapes from the scene parser."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import inf
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from minirt.ray import Ray
+from minirt.scene import Cylinder, Plane, Shape, Sphere, Vec3
+
+EPSILON = 1e-4
+_PARALLEL = 1e-12
+Vectors = NDArray[np.float64]
+Mask = NDArray[np.bool_]
+
+
+@dataclass(frozen=True)
+class Hit:
+    """A surface point with a unit normal facing the incoming ray."""
+
+    t: float
+    point: Vec3
+    normal: Vec3
+    shape: Shape
+
+
+@dataclass(frozen=True)
+class HitBatch:
+    """Misses have t=inf, object_index=-1 and zero point and normal."""
+
+    t: Vectors
+    point: Vectors
+    normal: Vectors
+    object_index: NDArray[np.intp]
+
+
+def _dot(a: Vectors, b: Vectors) -> Vectors:
+    result: Vectors = np.einsum("ij,ij->i", a, b)
+    return result
+
+
+def _length(v: Vectors) -> Vectors:
+    """Compute row lengths without squaring very small or large coordinates."""
+    return np.hypot(np.hypot(v[:, 0], v[:, 1]), v[:, 2])
+
+
+def _radial_roots(
+    offset: Vectors, direction: Vectors, radius: float
+) -> tuple[Vectors, Vectors, Mask]:
+    """Solve |offset + t * direction| = radius, also for projected rays."""
+    a = _dot(direction, direction)
+    moving = a > _PARALLEL**2
+    safe_a = np.where(moving, a, 1.0)
+    # Work from the closest point on the line. This avoids subtracting
+    # two large squared distances for a small, far-away sphere.
+    middle = -_dot(offset, direction) / safe_a
+    closest = offset + middle[:, None] * direction
+    distance = _length(closest)
+    valid = moving & (distance <= radius * (1 + 1e-14))
+    # Factor r² - distance² so even a very small radius remains usable.
+    gap = np.maximum(radius - distance, 0.0)
+    half = np.sqrt(gap) * np.sqrt(radius + distance) / np.sqrt(safe_a)
+    return middle - half, middle + half, valid
+
+
+def _sphere(origins: Vectors, directions: Vectors, shape: Sphere) -> Vectors:
+    near, far, valid = _radial_roots(origins - shape.center, directions, shape.radius)
+    t = np.where(near > EPSILON, near, far)
+    return np.where(valid & (t > EPSILON), t, inf)
+
+
+def _plane(origins: Vectors, directions: Vectors, shape: Plane) -> Vectors:
+    normal = np.asarray(shape.normal, dtype=np.float64)
+    denom = np.einsum("ij,j->i", directions, normal)
+    numer = np.einsum("ij,j->i", shape.point - origins, normal)
+    t = np.full(len(directions), inf)
+    np.divide(numer, denom, out=t, where=np.abs(denom) > _PARALLEL)
+    return np.where(t > EPSILON, t, inf)
+
+
+def _cylinder(
+    origins: Vectors, directions: Vectors, shape: Cylinder
+) -> tuple[Vectors, Vectors]:
+    """Return the closest distance and which surface was hit (0 side, ±1 cap)."""
+    axis = np.asarray(shape.axis, dtype=np.float64)
+    half_height = shape.height / 2
+    offset = origins - shape.center
+    height = np.einsum("ij,j->i", offset, axis)
+    slope = np.einsum("ij,j->i", directions, axis)
+    radial = offset - height[:, None] * axis
+    velocity = directions - slope[:, None] * axis
+
+    near, far, valid = _radial_roots(radial, velocity, shape.radius)
+    best = np.full(len(directions), inf)
+    surface = np.zeros(len(directions))
+    for t in (near, far):
+        inside = np.abs(height + t * slope) <= half_height
+        use = valid & inside & (t > EPSILON) & (t < best)
+        best[use] = t[use]
+
+    # Test each disk independently. An axial ray has no side roots.
+    crossing = np.abs(slope) > _PARALLEL
+    for sign in (-1, 1):
+        t = np.zeros(len(directions))
+        np.divide(sign * half_height - height, slope, out=t, where=crossing)
+        delta = radial + t[:, None] * velocity
+        inside = _length(delta) <= shape.radius * (1 + 1e-14)
+        use = crossing & inside & (t > EPSILON) & (t < best)
+        best[use] = t[use]
+        surface[use] = sign
+    return best, surface
+
+
+def _normals(
+    shape: Shape, points: Vectors, surface: Vectors, directions: Vectors
+) -> Vectors:
+    if isinstance(shape, Plane):
+        return np.broadcast_to(
+            np.asarray(shape.normal, dtype=np.float64), points.shape
+        ).copy()
+
+    normals = points - shape.center
+    if isinstance(shape, Cylinder):
+        axis = np.asarray(shape.axis, dtype=np.float64)
+        axial = np.einsum("ij,j->i", normals, axis)
+        normals -= axial[:, None] * axis
+        caps = surface != 0
+        normals[caps] = surface[caps, None] * axis
+    # A sub-pixel radius may be smaller than the spacing of world coordinates.
+    # If the point rounded to the center/axis, use the incoming radial direction.
+    lengths = _length(normals)
+    collapsed = lengths == 0
+    if collapsed.any():
+        fallback = -directions[collapsed]
+        if isinstance(shape, Cylinder):
+            fallback -= (fallback @ axis)[:, None] * axis
+        normals[collapsed] = fallback
+        lengths[collapsed] = _length(fallback)
+    normals /= lengths[:, None]
+    return normals
+
+
+def nearest_hits(
+    origins: ArrayLike,
+    directions: ArrayLike,
+    objects: Sequence[Shape],
+    *,
+    max_distance: ArrayLike = inf,
+) -> HitBatch:
+    """Trace (N, 3) unit directions from one origin or N different origins.
+
+    The upper bound is exclusive and may vary per ray, e.g. for shadow rays.
+    Equal distances keep the first object in scene order.
+    """
+    d = np.asarray(directions, dtype=np.float64)
+    o = np.asarray(origins, dtype=np.float64)
+    if d.ndim != 2 or d.shape[1] != 3:
+        raise ValueError("Expected directions of shape (N, 3)")
+    if o.shape not in ((3,), (1, 3), d.shape) or not np.isfinite(o).all():
+        raise ValueError("Expected finite origins of shape (3,), (1, 3) or (N, 3)")
+    if not np.allclose(_dot(d, d), 1.0, atol=1e-10, rtol=0):
+        raise ValueError("Expected finite unit directions")
+    o = np.broadcast_to(o, d.shape)
+    limit = np.broadcast_to(np.asarray(max_distance, dtype=np.float64), (len(d),))
+    if np.isnan(limit).any() or (limit < 0).any():
+        raise ValueError("Expected non-negative distance limits")
+
+    best = np.full(len(d), inf)
+    index = np.full(len(d), -1, dtype=np.intp)
+    surface = np.zeros(len(d))
+    for i, shape in enumerate(objects):
+        part = None
+        if isinstance(shape, Sphere):
+            t = _sphere(o, d, shape)
+        elif isinstance(shape, Plane):
+            t = _plane(o, d, shape)
+        else:
+            t, part = _cylinder(o, d, shape)
+        closer = (t < limit) & (t < best)
+        best[closer] = t[closer]
+        index[closer] = i
+        if part is not None:
+            surface[closer] = part[closer]
+
+    # Construct geometry only for visible points, never evaluating inf * 0.
+    points = np.zeros_like(d)
+    normals = np.zeros_like(d)
+    hit = index >= 0
+    points[hit] = o[hit] + best[hit, None] * d[hit]
+    for i, shape in enumerate(objects):
+        visible = index == i
+        if visible.any():
+            normals[visible] = _normals(
+                shape, points[visible], surface[visible], d[visible]
+            )
+    normals[_dot(d, normals) > 0] *= -1
+    return HitBatch(best, points, normals, index)
+
+
+def _vec3(v: Vectors) -> Vec3:
+    return float(v[0]), float(v[1]), float(v[2])
+
+
+def nearest_hit(
+    ray: Ray, objects: Sequence[Shape], *, max_distance: float = inf
+) -> Hit | None:
+    """Trace a single Ray using the same geometry as the batch renderer."""
+    hits = nearest_hits(ray.origin, [ray.direction], objects, max_distance=max_distance)
+    i = hits.object_index[0]
+    if i < 0:
+        return None
+    return Hit(
+        float(hits.t[0]), _vec3(hits.point[0]), _vec3(hits.normal[0]), objects[i]
+    )
+
+
+def intersect(ray: Ray, shape: Shape) -> Hit | None:
+    """Find the first forward intersection with one object."""
+    return nearest_hit(ray, (shape,))
