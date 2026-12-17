@@ -1,4 +1,3 @@
-
 from math import nan
 
 import pytest
@@ -42,9 +41,7 @@ def test_center_pixel() -> None:
 def test_single_pixel() -> None:
     camera = make_camera(width=1, height=1)
 
-    assert camera.ray_for_pixel(0, 0).direction == pytest.approx(
-        camera.forward
-    )
+    assert camera.ray_for_pixel(0, 0).direction == pytest.approx(camera.forward)
 
 
 def test_left_and_right_pixels() -> None:
@@ -56,9 +53,7 @@ def test_left_and_right_pixels() -> None:
     assert left.direction[0] < 0
     assert right.direction[0] > 0
 
-    assert left.direction[0] == pytest.approx(
-        -right.direction[0]
-    )
+    assert left.direction[0] == pytest.approx(-right.direction[0])
 
 
 def test_top_and_bottom_pixels() -> None:
@@ -70,9 +65,7 @@ def test_top_and_bottom_pixels() -> None:
     assert top.direction[1] > 0
     assert bottom.direction[1] < 0
 
-    assert top.direction[1] == pytest.approx(
-        -bottom.direction[1]
-    )
+    assert top.direction[1] == pytest.approx(-bottom.direction[1])
 
 
 def test_aspect_ratio() -> None:
@@ -85,9 +78,7 @@ def test_aspect_ratio() -> None:
 def test_horizontal_fov() -> None:
     camera = make_camera(fov=60)
 
-    assert camera.half_width == pytest.approx(
-        0.5773502691896257
-    )
+    assert camera.half_width == pytest.approx(0.5773502691896257)
 
 
 def test_fov_changes_ray_direction() -> None:
@@ -177,3 +168,25 @@ def test_invalid_position() -> None:
 
     with pytest.raises(ValueError):
         PerspectiveCamera(camera, 3, 3)
+
+
+@pytest.mark.parametrize("direction", [(0, 0, 1), (0, -1, 0), (1, 2, 3)])
+@pytest.mark.parametrize("size", [(1, 1), (4, 3), (3, 6)])
+def test_ray_grid_matches_scalar_rays(direction: Vec3, size: tuple[int, int]) -> None:
+    width, height = size
+    camera = make_camera(direction, width=width, height=height)
+    grid = camera.ray_directions()
+    assert grid.shape == (height, width, 3)
+    for y in range(height):
+        for x in range(width):
+            assert grid[y, x] == pytest.approx(camera.ray_for_pixel(x, y).direction)
+
+
+@pytest.mark.parametrize("vertical", [-1.0, 1.0])
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_near_vertical_camera_keeps_orientation(vertical: float, sign: float) -> None:
+    for z in (0.045, 0.044, 1e-12):
+        camera = make_camera((0.0, vertical, sign * z))
+        assert camera.right == pytest.approx((sign, 0.0, 0.0))
+        assert camera.ray_for_pixel(2, 1).direction[0] * sign > 0
+        assert camera.ray_directions()[1, 2, 0] * sign > 0
