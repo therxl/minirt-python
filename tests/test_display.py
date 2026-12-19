@@ -45,6 +45,9 @@ def test_window_exits_and_cleans_up(
         if len(flips) == 1:
             pg.event.clear()
             pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_x))
+            pg.event.post(pg.event.Event(pg.MOUSEMOTION, pos=(1, 0), rel=(1, 0)))
+            pg.event.post(pg.event.Event(pg.WINDOWMOVED, x=4, y=12))
+            pg.event.post(pg.event.Event(pg.WINDOWRESTORED))
             pg.event.post(pg.event.Event(pg.WINDOWEXPOSED))
             if event == "escape":
                 pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE))
@@ -61,5 +64,5 @@ def test_window_exits_and_cleans_up(
     monkeypatch.setattr(pg.display, "flip", flip)
     monkeypatch.setattr(pg.event, "wait", wait)
     display.show_window(FRAME, "three.rt")
-    assert len(flips) >= 2
+    assert len(flips) >= 3
     assert not pg.display.get_init()

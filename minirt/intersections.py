@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import inf
+from math import hypot, inf
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -114,13 +114,8 @@ def _cylinder(
 
 
 def _normals(
-    shape: Shape, points: Vectors, surface: Vectors, directions: Vectors
+    shape: Sphere | Cylinder, points: Vectors, surface: Vectors, directions: Vectors
 ) -> Vectors:
-    if isinstance(shape, Plane):
-        return np.broadcast_to(
-            np.asarray(shape.normal, dtype=np.float64), points.shape
-        ).copy()
-
     normals = points - shape.center
     if isinstance(shape, Cylinder):
         axis = np.asarray(shape.axis, dtype=np.float64)
@@ -142,18 +137,9 @@ def _normals(
     return normals
 
 
-def nearest_hits(
-    origins: ArrayLike,
-    directions: ArrayLike,
-    objects: Sequence[Shape],
-    *,
-    max_distance: ArrayLike = inf,
-) -> HitBatch:
-    """Trace (N, 3) unit directions from one origin or N different origins.
-
-    The upper bound is exclusive and may vary per ray, e.g. for shadow rays.
-    Equal distances keep the first object in scene order.
-    """
+def _prepare_rays(
+    origins: ArrayLike, directions: ArrayLike, max_distance: ArrayLike
+) -> tuple[Vectors, Vectors, Vectors]:
     d = np.asarray(directions, dtype=np.float64)
     o = np.asarray(origins, dtype=np.float64)
     if d.ndim != 2 or d.shape[1] != 3:
@@ -167,22 +153,90 @@ def nearest_hits(
     if np.isnan(limit).any() or (limit < 0).any():
         raise ValueError("Expected non-negative distance limits")
 
+    return o, d, limit
+
+
+def _candidates(
+    origins: Vectors, directions: Vectors, shape: Shape
+) -> slice | NDArray[np.intp]:
+    """Cull only rays that cannot enter a finite shape's bounding sphere."""
+    if isinstance(shape, Plane) or len(directions) < 64:
+        return slice(None)
+    radius = shape.radius
+    if isinstance(shape, Cylinder):
+        radius = hypot(radius, shape.height * 0.5)
+    # Primary rays share an origin. Keep that offset as one row.
+    origin = origins[:1] if origins.strides[0] == 0 else origins
+    delta = shape.center - origin
+    # A hit requires |delta|² <= r² + max(delta·D, 0)² for a unit D.
+    # Pad the bound beyond the unit-length tolerance. On overflow leave
+    # uncertain rays to the exact intersection functions.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        along = np.maximum(_dot(delta, directions), 0.0)
+        bound = (radius * radius + along * along) * (1.0 + 1e-9)
+        squared = _dot(delta, delta)
+        possible = ~(squared > bound) | ~np.isfinite(squared)
+    return np.flatnonzero(possible)
+
+
+def _distances(
+    origins: Vectors, directions: Vectors, shape: Shape
+) -> tuple[Vectors, Vectors | None]:
+    if isinstance(shape, Plane):
+        return _plane(origins, directions, shape), None
+    if isinstance(shape, Sphere):
+        return _sphere(origins, directions, shape), None
+    return _cylinder(origins, directions, shape)
+
+
+def occluded(
+    origins: ArrayLike,
+    directions: ArrayLike,
+    objects: Sequence[Shape],
+    *,
+    max_distance: ArrayLike,
+) -> Mask:
+    """Check shadow segments without constructing hit points or normals."""
+    o, d, limit = _prepare_rays(origins, directions, max_distance)
+    blocked = np.zeros(len(d), dtype=np.bool_)
+    for shape in objects:
+        indices = _candidates(o, d, shape)
+        if isinstance(indices, np.ndarray) and not indices.size:
+            continue
+        t, _ = _distances(o[indices], d[indices], shape)
+        blocked[indices] |= t < limit[indices]
+        if blocked.all():
+            break
+    return blocked
+
+
+def nearest_hits(
+    origins: ArrayLike,
+    directions: ArrayLike,
+    objects: Sequence[Shape],
+    *,
+    max_distance: ArrayLike = inf,
+) -> HitBatch:
+    """Trace (N, 3) unit directions from one origin or N different origins.
+
+    The upper bound is exclusive and may vary per ray, e.g. for shadow rays.
+    Equal distances keep the first object in scene order.
+    """
+    o, d, limit = _prepare_rays(origins, directions, max_distance)
     best = np.full(len(d), inf)
     index = np.full(len(d), -1, dtype=np.intp)
     surface = np.zeros(len(d))
     for i, shape in enumerate(objects):
-        part = None
-        if isinstance(shape, Sphere):
-            t = _sphere(o, d, shape)
-        elif isinstance(shape, Plane):
-            t = _plane(o, d, shape)
-        else:
-            t, part = _cylinder(o, d, shape)
-        closer = (t < limit) & (t < best)
-        best[closer] = t[closer]
-        index[closer] = i
+        indices = _candidates(o, d, shape)
+        if isinstance(indices, np.ndarray) and not indices.size:
+            continue
+        t, part = _distances(o[indices], d[indices], shape)
+        closer = (t < limit[indices]) & (t < best[indices])
+        rows = closer if isinstance(indices, slice) else indices[closer]
+        best[rows] = t[closer]
+        index[rows] = i
         if part is not None:
-            surface[closer] = part[closer]
+            surface[rows] = part[closer]
 
     # Construct geometry only for visible points, never evaluating inf * 0.
     points = np.zeros_like(d)
@@ -191,7 +245,9 @@ def nearest_hits(
     points[hit] = o[hit] + best[hit, None] * d[hit]
     for i, shape in enumerate(objects):
         visible = index == i
-        if visible.any():
+        if isinstance(shape, Plane):
+            normals[visible] = shape.normal
+        elif visible.any():
             normals[visible] = _normals(
                 shape, points[visible], surface[visible], d[visible]
             )

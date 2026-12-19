@@ -3,7 +3,7 @@
 import numpy as np
 from numpy.typing import NDArray
 
-from minirt.intersections import EPSILON, nearest_hits
+from minirt.intersections import EPSILON, occluded
 from minirt.scene import Scene, Vec3
 
 SHADOW_BIAS = 1e-3
@@ -28,13 +28,12 @@ def _blocked(
         # An oblique intersection exactly at the light can round just inside
         # the segment. Allow for floating-point error at the endpoint only.
         limit = distance[valid] * (1.0 - 8 * np.finfo(np.float64).eps)
-        hits = nearest_hits(
+        blocked[valid] = occluded(
             origins[valid],
             delta[valid] / distance[valid, None],
             scene.objects,
             max_distance=limit,
         )
-        blocked[valid] = hits.object_index >= 0
     return blocked
 
 
