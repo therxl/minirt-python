@@ -234,7 +234,7 @@ def parse_scene_file(path: str | Path) -> Scene:
 
     try:
         text = file.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
+    except UnicodeError as error:
         raise SceneError(f"Cannot read scene file: {error}") from None
 
     return parse_scene_text(text)

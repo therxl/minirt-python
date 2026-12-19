@@ -75,10 +75,18 @@ class PerspectiveCamera:
 
         return Ray(self.camera.position, direction)
 
-    def ray_directions(self) -> NDArray[np.float64]:
-        """Return unit directions in image order (height, width, 3)."""
+    def ray_directions(
+        self, start_row: int = 0, end_row: int | None = None
+    ) -> NDArray[np.float64]:
+        """Return a half-open range of rows in the full camera projection."""
+        if end_row is None:
+            end_row = self.height
+        if not 0 <= start_row <= end_row <= self.height:
+            raise ValueError("Invalid image row range")
         x = (2 * (np.arange(self.width) + 0.5) / self.width - 1) * self.half_width
-        y = (1 - 2 * (np.arange(self.height) + 0.5) / self.height) * self.half_height
+        y = (
+            1 - 2 * (np.arange(start_row, end_row) + 0.5) / self.height
+        ) * self.half_height
         directions = (
             np.asarray(self.forward)
             + x[None, :, None] * self.right
