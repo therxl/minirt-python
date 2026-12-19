@@ -5,7 +5,7 @@
 This Python and NumPy ray tracer reads a scene, projects camera rays and
 saves an RGB image. It supports spheres, planes and capped cylinders.
 The current renderer uses ambient light and the first point light in the
-scene. The interactive window and command-line interface are still pending.
+scene. You can view the result in a pygame window or save it without a display.
 
 ## Installation
 
@@ -16,18 +16,37 @@ python -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-## Preview the reference scene
+## Run
 
-Run from the repository root. The command writes an 800 × 600 image to
-the temporary directory and opens it in your default viewer.
+In PowerShell, run these commands from the repository root. Press Esc or
+close the window to exit. The window uses the image dimensions, which
+default to 800 × 600.
 
 ```powershell
-& .\.venv\Scripts\python.exe -c "from pathlib import Path; from tempfile import gettempdir; from minirt.parser import parse_scene_file; from minirt.render import render; from minirt.display import save_png; save_png(render(parse_scene_file('scenes/three.rt')), Path(gettempdir()) / 'miniRT-MRT-05.png')"
-Invoke-Item (Join-Path $env:TEMP 'miniRT-MRT-05.png')
+& .\.venv\Scripts\python.exe main.py scenes/three.rt
 ```
 
-For a second view, replace `three.rt` with [cylinders.rt](scenes/cylinders.rt).
-The second scene includes vertical, tilted and horizontal cylinders.
+Save a PNG without opening a window. The output folder must already exist.
+
+```powershell
+& .\.venv\Scripts\python.exe main.py scenes/cylinders.rt --width 960 --height 540 --out "$env:TEMP\miniRT.png" --no-window
+Invoke-Item "$env:TEMP\miniRT.png"
+```
+
+With a virtual environment activated, `python main.py scenes/three.rt` also
+works. Use `python main.py --help` for the available options.
+
+| Option | Effect |
+| --- | --- |
+| `--width W`, `--height H` | Set positive image dimensions in pixels. |
+| `--out NAME.png` | Write the image before opening the window. An existing image is replaced after encoding succeeds. |
+| `--no-window` | Skip display initialization. Without `--out` this runs only the render and timing. |
+
+Render time goes to stderr in seconds and excludes parsing, output and the
+window event loop. The exit code is 0 on success, 1 for a scene, file,
+rendering or display error, and 2 for invalid arguments. Errors in the scene
+produce a line containing `Error` followed by the reason and a line number
+when one is available.
 
 ## Lighting
 
@@ -69,5 +88,5 @@ NumPy 2.5.5. Parsing and PNG encoding are excluded.
 & .\.venv\Scripts\python.exe -m pytest -q
 & .\.venv\Scripts\python.exe -m ruff check .
 & .\.venv\Scripts\python.exe -m ruff format --check .
-& .\.venv\Scripts\python.exe -m mypy --strict minirt tests
+& .\.venv\Scripts\python.exe -m mypy --strict minirt main.py tests
 ```

@@ -116,7 +116,7 @@ def test_invalid_files(name: str, message: str) -> None:
 def test_file_errors(tmp_path: Path) -> None:
     with pytest.raises(SceneError, match="extension"):
         parse_scene_file(tmp_path / "scene.txt")
-    with pytest.raises(SceneError, match="Cannot read"):
+    with pytest.raises(FileNotFoundError):
         parse_scene_file(tmp_path / "missing.rt")
     path = tmp_path / "invalid.rt"
     path.write_bytes(b"\xff")
