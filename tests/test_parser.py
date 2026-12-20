@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from minirt.errors import SceneError
+from minirt.errors import SceneError, SceneFormatError
 from minirt.parser import parse_scene_file, parse_scene_text
 from minirt.scene import Ambient, Camera, Cylinder, Light, Plane, Sphere
 
@@ -106,18 +106,23 @@ def test_valid_files(name: str, count: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "name,message",
+    "name,line,message",
     [
-        ("missing_camera", "Не задана камера"),
-        ("invalid_color", "Значения RGB должны быть в диапазоне"),
-        ("fractional_color", "Значения RGB должны быть целыми числами"),
-        ("zero_direction", "Направление нельзя задавать нулевым вектором"),
-        ("duplicate_camera", "Камера задана повторно"),
+        ("missing_camera", None, "Не задана камера"),
+        ("missing_ambient", None, "Не задан фоновый свет"),
+        ("missing_light", None, "Не задан источник света"),
+        ("invalid_color", 4, "Значения RGB должны быть в диапазоне"),
+        ("fractional_color", 4, "Значения RGB должны быть целыми числами"),
+        ("zero_direction", 2, "Направление нельзя задавать нулевым вектором"),
+        ("duplicate_camera", 4, "Камера задана повторно"),
+        ("missing_fields", 6, "Ожидалось 3, получено 2"),
     ],
 )
-def test_invalid_files(name: str, message: str) -> None:
-    with pytest.raises(SceneError, match=message):
-        parse_scene_file(SCENES / "bad" / (name + ".rt"))
+def test_invalid_files(name: str, line: int | None, message: str) -> None:
+    with pytest.raises(SceneFormatError) as error:
+        parse_scene_file(SCENES / "bad" / f"{name}.rt")
+    assert message in error.value.message
+    assert error.value.line == line
 
 
 def test_file_errors(tmp_path: Path) -> None:
