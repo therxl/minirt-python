@@ -6,13 +6,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from time import perf_counter
 
-import numpy as np
-
 from minirt.cli import CommandParser, positive_integer
-from minirt.display import save_png, show_window
 from minirt.errors import RtError, describe_error
 from minirt.parser import parse_scene_file
-from minirt.render import render
 
 
 def _dimension(value: str) -> int:
@@ -76,18 +72,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = arguments(argv)
     try:
         scene = parse_scene_file(args.scene)
+        import numpy as np
+
+        from minirt.render import render
+
+        if args.out is not None or not args.no_window:
+            from minirt import display
+
         with np.errstate(over="raise", divide="raise", invalid="raise"):
             start = perf_counter()
             frame = render(scene, args.width, args.height)
             elapsed = perf_counter() - start
         if args.out is not None:
-            save_png(frame, args.out)
+            display.save_png(frame, args.out)
         print(
             f"Время построения кадра — {elapsed:.6f} с ({args.width}×{args.height})",
             file=sys.stderr,
         )
         if not args.no_window:
-            show_window(frame, args.scene.name)
+            display.show_window(frame, args.scene.name)
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"pygame", "numpy"}:
+            raise
+        print(
+            f"Error\nНе установлен пакет {exc.name}. Выполните python -m pip install -r requirements.txt",
+            file=sys.stderr,
+        )
+        return 1
     except (RtError, OSError, ValueError, ArithmeticError, MemoryError) as exc:
         # Первая строка задана форматом проверки лабораторной работы.
         print(f"Error\n{describe_error(exc)}", file=sys.stderr)
