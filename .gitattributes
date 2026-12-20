@@ -1,0 +1,8 @@
+*.py text eol=lf
+*.rt text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+requirements.txt text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.png binary
