@@ -35,6 +35,7 @@ def arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = CommandParser(
         "Построить изображение сцены miniRT с освещением и жёсткими тенями."
     )
+    parser.epilog = "Сохранить кадр без окна можно командой python main.py scenes/three.rt --out image.png --no-window"
     scene = parser.add_argument_group("Сцена")
     scene.add_argument(
         "scene", type=Path, metavar="СЦЕНА.rt", help="путь к файлу в кодировке UTF-8"
@@ -45,14 +46,14 @@ def arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         metavar="Ш",
         type=_dimension,
         default=800,
-        help="ширина кадра в пикселях (по умолчанию 800)",
+        help="ширина кадра в пикселях (по умолчанию %(default)s)",
     )
     options.add_argument(
         "--height",
         metavar="В",
         type=_dimension,
         default=600,
-        help="высота кадра в пикселях (по умолчанию 600)",
+        help="высота кадра в пикселях (по умолчанию %(default)s)",
     )
     options.add_argument(
         "--out",

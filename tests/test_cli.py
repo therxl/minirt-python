@@ -41,6 +41,11 @@ def test_help() -> None:
     result = run_cli("--help")
     assert result.returncode == 0
     assert not result.stderr
+    assert "Запуск" in result.stdout
+    assert "Параметры" in result.stdout
+    assert "usage:" not in result.stdout.lower()
+    text = " ".join(result.stdout.split())
+    assert "python main.py scenes/three.rt --out image.png --no-window" in text
     for option in ("--width", "--height", "--out", "--no-window"):
         assert option in result.stdout
 
@@ -156,15 +161,6 @@ def test_save_before_showing_window(
     monkeypatch.setattr(cli, "show_window", window)
     assert cli.main([THREE, "--width", "6", "--height", "4", "--out", str(path)]) == 0
     assert seen == [((4, 6, 3), "three.rt")]
-
-
-def test_russian_help() -> None:
-    result = run_cli("--help")
-    assert result.returncode == 0
-    assert "Запуск" in result.stdout
-    assert "Параметры" in result.stdout
-    assert "--width" in result.stdout
-    assert "usage:" not in result.stdout.lower()
 
 
 @pytest.mark.parametrize(
