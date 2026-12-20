@@ -206,3 +206,15 @@ def test_radius_below_world_coordinate_precision(shape: Shape) -> None:
 def test_large_sphere_exit_is_finite() -> None:
     with np.errstate(all="raise"):
         check_hit(FORWARD, Sphere(ORIGIN, 1e200, WHITE), 1e200, (0, 0, -1))
+
+
+def test_camera_looking_down_sees_top_cap() -> None:
+    scene = parse_scene_file(SCENES / "top.rt")
+    camera = PerspectiveCamera(scene.camera, 5, 3)
+    ray = camera.ray_for_pixel(2, 1)
+    assert ray.direction == pytest.approx((0, -1, 0))
+    hit = nearest_hit(ray, scene.objects)
+    assert hit is not None and isinstance(hit.shape, Cylinder)
+    assert hit.t == pytest.approx(8.8)
+    assert hit.point == pytest.approx((0, 1.2, 0))
+    assert hit.normal == pytest.approx((0, 1, 0))
