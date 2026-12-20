@@ -11,4 +11,5 @@ dist/
 *.egg-info/
 .vscode/
 .idea/
-/*.png
+*.[pP][nN][gG]
+!/docs/screenshot.png

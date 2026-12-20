@@ -27,6 +27,10 @@ def save_png(image: NDArray[np.uint8], path: str | Path) -> None:
     target = Path(path)
     if target.suffix.lower() != ".png":
         raise ValueError("Для сохранения укажите файл с расширением .png")
+    if target.is_dir():
+        raise RtError(
+            f"Не удалось сохранить PNG «{target}». Вместо файла указана папка"
+        )
     temporary: Path | None = None
     try:
         surface = _surface(image)
@@ -37,11 +41,12 @@ def save_png(image: NDArray[np.uint8], path: str | Path) -> None:
             pygame.image.save(surface, stream, "frame.png")
         temporary.replace(target)
     except (OSError, pygame.error) as error:
-        reason = (
-            describe_error(error)
-            if isinstance(error, OSError)
-            else "Ошибка кодирования изображения"
-        )
+        if isinstance(error, FileNotFoundError):
+            reason = "Папка для сохранения не найдена"
+        elif isinstance(error, OSError):
+            reason = describe_error(error, show_path=False)
+        else:
+            reason = "Ошибка кодирования изображения"
         raise RtError(f"Не удалось сохранить PNG «{target}». {reason}") from error
     finally:
         if temporary is not None:

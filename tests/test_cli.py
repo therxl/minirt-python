@@ -10,6 +10,7 @@ import pytest
 from numpy.typing import NDArray
 
 import main as cli
+from minirt import display
 from minirt.errors import RtError, SceneFormatError
 from minirt.parser import parse_scene_file
 
@@ -18,9 +19,10 @@ SCENES = ROOT / "scenes"
 THREE = str(SCENES / "three.rt")
 
 
-def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+def run_cli(*args: str, no_site: bool = False) -> subprocess.CompletedProcess[str]:
+    python = [sys.executable, "-S", "-E", "-X", "utf8"] if no_site else [sys.executable]
     return subprocess.run(
-        [sys.executable, str(ROOT / "main.py"), *args],
+        [*python, str(ROOT / "main.py"), *args],
         cwd=ROOT,
         env={**os.environ, "SDL_VIDEODRIVER": "nonexistent", "PYTHONUTF8": "1"},
         capture_output=True,
@@ -38,9 +40,14 @@ def test_default_image_size() -> None:
 
 
 def test_help() -> None:
-    result = run_cli("--help")
+    result = run_cli("--help", no_site=True)
     assert result.returncode == 0
     assert not result.stderr
+    assert "Запуск" in result.stdout
+    assert "Параметры" in result.stdout
+    assert "usage:" not in result.stdout.lower()
+    text = " ".join(result.stdout.split())
+    assert "python main.py scenes/three.rt --out image.png --no-window" in text
     for option in ("--width", "--height", "--out", "--no-window"):
         assert option in result.stdout
 
@@ -139,7 +146,9 @@ def test_missing_output_folder(
         )
         == 1
     )
-    assert capsys.readouterr().err.startswith("Error\nНе удалось сохранить PNG")
+    assert capsys.readouterr().err == (
+        f"Error\nНе удалось сохранить PNG «{path}». Папка для сохранения не найдена\n"
+    )
     assert not path.exists()
 
 
@@ -153,18 +162,9 @@ def test_save_before_showing_window(
         assert path.is_file()
         seen.append((frame.shape, name))
 
-    monkeypatch.setattr(cli, "show_window", window)
+    monkeypatch.setattr(display, "show_window", window)
     assert cli.main([THREE, "--width", "6", "--height", "4", "--out", str(path)]) == 0
     assert seen == [((4, 6, 3), "three.rt")]
-
-
-def test_russian_help() -> None:
-    result = run_cli("--help")
-    assert result.returncode == 0
-    assert "Запуск" in result.stdout
-    assert "Параметры" in result.stdout
-    assert "--width" in result.stdout
-    assert "usage:" not in result.stdout.lower()
 
 
 @pytest.mark.parametrize(
@@ -196,3 +196,11 @@ def test_russian_io_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     text = capsys.readouterr().err
     assert text.startswith("Error\nФайл или папка не найдены")
     assert missing.name in text
+
+
+def test_missing_dependency() -> None:
+    result = run_cli(THREE, "--no-window", no_site=True)
+    assert result.returncode == 1
+    assert result.stderr.startswith("Error\nНе установлен пакет numpy")
+    assert "pip install -r requirements.txt" in result.stderr
+    assert "Traceback" not in result.stderr
