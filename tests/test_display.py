@@ -66,3 +66,12 @@ def test_window_exits_and_cleans_up(
     display.show_window(FRAME, "three.rt")
     assert len(flips) >= 3
     assert not pg.display.get_init()
+
+
+def test_output_path_is_directory(tmp_path: Path) -> None:
+    target = tmp_path / "снимок.png"
+    target.mkdir()
+    with pytest.raises(RtError, match="Вместо файла указана папка"):
+        display.save_png(FRAME, target)
+    assert target.is_dir()
+    assert list(tmp_path.iterdir()) == [target]

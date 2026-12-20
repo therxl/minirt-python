@@ -18,7 +18,7 @@ class SceneFormatError(RtError, ValueError):
 SceneError = SceneFormatError
 
 
-def describe_error(error: Exception) -> str:
+def describe_error(error: Exception, *, show_path: bool = True) -> str:
     """Объяснить ошибку без зависимости от языка операционной системы."""
     if isinstance(error, MemoryError):
         return "Не хватает памяти. Уменьшите ширину или высоту кадра."
@@ -39,7 +39,9 @@ def describe_error(error: Exception) -> str:
             reason = "Ошибка чтения или записи"
             if error.errno is not None:
                 reason += f" (код {error.errno})"
-        return f"{reason} — {error.filename}" if error.filename else reason
+        return (
+            f"{reason} — {error.filename}" if show_path and error.filename else reason
+        )
     if isinstance(error, ArithmeticError):
         return "Ошибка вычислений. Проверьте координаты и размеры объектов."
     return str(error) or "Не удалось построить кадр."

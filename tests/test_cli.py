@@ -146,7 +146,9 @@ def test_missing_output_folder(
         )
         == 1
     )
-    assert capsys.readouterr().err.startswith("Error\nНе удалось сохранить PNG")
+    assert capsys.readouterr().err == (
+        f"Error\nНе удалось сохранить PNG «{path}». Папка для сохранения не найдена\n"
+    )
     assert not path.exists()
 
 
