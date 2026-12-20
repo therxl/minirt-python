@@ -71,7 +71,7 @@ def _color(value: str, line: int) -> Color:
     try:
         r, g, b = (int(part) for part in parts)
     except ValueError:
-        raise SceneError("Значения RGB должны быть в диапазонеtegers", line) from None
+        raise SceneError("Значения RGB должны быть целыми числами", line) from None
 
     if any(not 0 <= component <= 255 for component in (r, g, b)):
         raise SceneError("Значения RGB должны быть в диапазоне [0, 255]", line)
