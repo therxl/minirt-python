@@ -46,6 +46,27 @@ sp 0,0,3 2 255,0,0
 
 [Правила записи](docs/SCENE_FORMAT.md) · [Вид сверху](scenes/top.rt) · [Цилиндры](scenes/cylinders.rt)
 
+## Структура проекта
+
+| Файлы | Назначение |
+| --- | --- |
+| `main.py`, `minirt/cli.py` | Запуск и параметры |
+| `minirt/scene.py`, `parser.py`, `errors.py` | Объекты сцены, чтение файла и ошибки |
+| `minirt/math3d.py`, `ray.py`, `camera.py` | Векторы, лучи и проекция камеры |
+| `minirt/intersections.py`, `lighting.py`, `render.py` | Пересечения, освещение, тени и сборка кадра |
+| `minirt/display.py` | Окно и сохранение PNG |
+
+## Тесты
+
+В активном виртуальном окружении выполните
+
+```powershell
+python -m pytest -q
+python -m mypy --strict minirt main.py
+python -m ruff check .
+python -m ruff format --check .
+```
+
 ## Производительность
 
 | Сцена | Размер | Время |
@@ -54,3 +75,7 @@ sp 0,0,3 2 255,0,0
 | `cylinders.rt` | 800 × 600 | 0,295 с |
 
 Медиана пяти запусков на AMD EPYC 9V74, Linux, Python 3.12.16 и NumPy 2.5.5.
+
+## Автор
+
+Поляшов Данила Сергеевич, группа 23ИТ-ПИ.
