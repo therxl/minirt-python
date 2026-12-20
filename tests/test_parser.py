@@ -54,8 +54,8 @@ def test_normalization(direction: str) -> None:
         ("unknown", "Неизвестный элемент"),
         ("A 0 0,0,0", "Фоновый свет задан повторно"),
         ("C 0,0,0 0,0,1 60", "Камера задана повторно"),
-        ("L 0,0,0 1.1 0,0,0", "Яркость должна быть в диапазоне"),
-        ("L 0,0,0 -0.1 0,0,0", "Яркость должна быть в диапазоне"),
+        ("L 0,0,0 1.1 0,0,0", "Яркость источника света должна быть в диапазоне"),
+        ("L 0,0,0 -0.1 0,0,0", "Яркость источника света должна быть в диапазоне"),
     ],
 )
 def test_invalid_element(line: str, message: str) -> None:
@@ -170,3 +170,17 @@ def test_encoding_error_line(tmp_path: Path, newline: bytes) -> None:
         parse_scene_file(path)
     assert error.value.line == 3
     assert f"байте {len(prefix) + 1}" in error.value.message
+
+
+@pytest.mark.parametrize(
+    "index,source",
+    [(0, "фонового света"), (2, "источника света")],
+)
+def test_brightness_error_points_to_source(index: int, source: str) -> None:
+    lines = BASE.splitlines()
+    lines[index] = lines[index].replace("0.2 ", "1.5 ").replace("0.8 ", "1.5 ")
+    with pytest.raises(SceneError) as error:
+        parse_scene_text("\n".join(lines))
+    assert error.value.line == index + 1
+    assert source in error.value.message
+    assert "1.5" in error.value.message

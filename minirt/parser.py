@@ -79,11 +79,13 @@ def _color(value: str, line: int) -> Color:
     return r, g, b
 
 
-def _ratio(value: str, line: int) -> float:
+def _ratio(value: str, line: int, source: str) -> float:
     result = _number(value, line)
 
     if not 0.0 <= result <= 1.0:
-        raise SceneError("Яркость должна быть в диапазоне [0, 1]", line)
+        raise SceneError(
+            f"Яркость {source} должна быть в диапазоне [0, 1]. Получено {value}", line
+        )
 
     return result
 
@@ -152,7 +154,7 @@ def parse_scene_text(text: str) -> Scene:
                     raise SceneError("Фоновый свет задан повторно", line)
 
                 ambient = Ambient(
-                    ratio=_ratio(fields[1], line),
+                    ratio=_ratio(fields[1], line, "фонового света"),
                     color=_color(fields[2], line),
                 )
 
@@ -174,7 +176,7 @@ def parse_scene_text(text: str) -> Scene:
                 lights.append(
                     Light(
                         position=_vector(fields[1], line),
-                        ratio=_ratio(fields[2], line),
+                        ratio=_ratio(fields[2], line, "источника света"),
                         color=_color(fields[3], line),
                     )
                 )
