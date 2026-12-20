@@ -1,9 +1,10 @@
 """Чтение и проверка элементов сцены в формате .rt."""
 
-from math import hypot, isfinite, radians
+from math import isfinite, radians
 from pathlib import Path
 
 from minirt.errors import SceneError
+from minirt.math3d import normalize
 from minirt.scene import (
     Ambient,
     Camera,
@@ -51,15 +52,10 @@ def _direction(value: str, line: int) -> Vec3:
             "Компоненты направления должны лежать в диапазоне от −1 до 1", line
         )
 
-    scale = max(abs(x), abs(y), abs(z))
-
-    if scale == 0:
-        raise SceneError("Направление нельзя задавать нулевым вектором", line)
-
-    x, y, z = x / scale, y / scale, z / scale
-    length = hypot(x, y, z)
-
-    return x / length, y / length, z / length
+    try:
+        return normalize((x, y, z))
+    except ValueError as error:
+        raise SceneError(str(error), line) from None
 
 
 def _color(value: str, line: int) -> Color:
@@ -71,7 +67,7 @@ def _color(value: str, line: int) -> Color:
     try:
         r, g, b = (int(part) for part in parts)
     except ValueError:
-        raise SceneError("Значения RGB должны быть в диапазонеtegers", line) from None
+        raise SceneError("Значения RGB должны быть целыми числами", line) from None
 
     if any(not 0 <= component <= 255 for component in (r, g, b)):
         raise SceneError("Значения RGB должны быть в диапазоне [0, 255]", line)
@@ -79,11 +75,13 @@ def _color(value: str, line: int) -> Color:
     return r, g, b
 
 
-def _ratio(value: str, line: int) -> float:
+def _ratio(value: str, line: int, source: str) -> float:
     result = _number(value, line)
 
     if not 0.0 <= result <= 1.0:
-        raise SceneError("Яркость должна быть в диапазоне [0, 1]", line)
+        raise SceneError(
+            f"Яркость {source} должна быть в диапазоне [0, 1]. Получено {value}", line
+        )
 
     return result
 
@@ -152,7 +150,7 @@ def parse_scene_text(text: str) -> Scene:
                     raise SceneError("Фоновый свет задан повторно", line)
 
                 ambient = Ambient(
-                    ratio=_ratio(fields[1], line),
+                    ratio=_ratio(fields[1], line, "фонового света"),
                     color=_color(fields[2], line),
                 )
 
@@ -174,7 +172,7 @@ def parse_scene_text(text: str) -> Scene:
                 lights.append(
                     Light(
                         position=_vector(fields[1], line),
-                        ratio=_ratio(fields[2], line),
+                        ratio=_ratio(fields[2], line, "источника света"),
                         color=_color(fields[3], line),
                     )
                 )
@@ -240,11 +238,16 @@ def parse_scene_file(path: str | Path) -> Scene:
     if file.suffix != ".rt":
         raise SceneError("Файл сцены должен иметь расширение .rt")
 
+    data = file.read_bytes()
     try:
-        text = file.read_text(encoding="utf-8")
+        text = data.decode("utf-8")
     except UnicodeDecodeError as error:
+        # CRLF считается одним переводом строки, как при разборе текста.
+        prefix = data[: error.start].decode("utf-8")
+        line = len((prefix + "?").splitlines())
         raise SceneError(
-            f"Не удалось прочитать сцену в кодировке UTF-8. Ошибка в байте {error.start + 1}"
+            f"Не удалось прочитать сцену в кодировке UTF-8. Ошибка в байте {error.start + 1}",
+            line,
         ) from None
 
     return parse_scene_text(text)

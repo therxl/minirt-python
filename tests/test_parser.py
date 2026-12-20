@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from minirt.errors import SceneError
+from minirt.errors import SceneError, SceneFormatError
 from minirt.parser import parse_scene_file, parse_scene_text
 from minirt.scene import Ambient, Camera, Cylinder, Light, Plane, Sphere
 
@@ -48,14 +48,14 @@ def test_normalization(direction: str) -> None:
         ("sp 0,0 2 0,0,0", "Укажите три компоненты"),
         ("sp 0,0,0 2 256,0,0", "Значения RGB должны быть в диапазоне"),
         ("sp 0,0,0 2 -1,0,0", "Значения RGB должны быть в диапазоне"),
-        ("sp 0,0,0 2 1.5,0,0", "Значения RGB должны быть в диапазонеtegers"),
+        ("sp 0,0,0 2 1.5,0,0", "Значения RGB должны быть целыми числами"),
         ("sp 0,0,0 2 0,0", "Укажите три канала RGB"),
         ("sp 0,0,0 2", "Ожидалось 3"),
         ("unknown", "Неизвестный элемент"),
         ("A 0 0,0,0", "Фоновый свет задан повторно"),
         ("C 0,0,0 0,0,1 60", "Камера задана повторно"),
-        ("L 0,0,0 1.1 0,0,0", "Яркость должна быть в диапазоне"),
-        ("L 0,0,0 -0.1 0,0,0", "Яркость должна быть в диапазоне"),
+        ("L 0,0,0 1.1 0,0,0", "Яркость источника света должна быть в диапазоне"),
+        ("L 0,0,0 -0.1 0,0,0", "Яркость источника света должна быть в диапазоне"),
     ],
 )
 def test_invalid_element(line: str, message: str) -> None:
@@ -106,17 +106,23 @@ def test_valid_files(name: str, count: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "name,message",
+    "name,line,message",
     [
-        ("missing_camera", "Не задана камера"),
-        ("invalid_color", "RGB"),
-        ("zero_direction", "Направление нельзя задавать нулевым вектором"),
-        ("duplicate_camera", "Камера задана повторно"),
+        ("missing_camera", None, "Не задана камера"),
+        ("missing_ambient", None, "Не задан фоновый свет"),
+        ("missing_light", None, "Не задан источник света"),
+        ("invalid_color", 4, "Значения RGB должны быть в диапазоне"),
+        ("fractional_color", 4, "Значения RGB должны быть целыми числами"),
+        ("zero_direction", 2, "Направление нельзя задавать нулевым вектором"),
+        ("duplicate_camera", 4, "Камера задана повторно"),
+        ("missing_fields", 6, "Ожидалось 3, получено 2"),
     ],
 )
-def test_invalid_files(name: str, message: str) -> None:
-    with pytest.raises(SceneError, match=message):
-        parse_scene_file(SCENES / "bad" / (name + ".rt"))
+def test_invalid_files(name: str, line: int | None, message: str) -> None:
+    with pytest.raises(SceneFormatError) as error:
+        parse_scene_file(SCENES / "bad" / f"{name}.rt")
+    assert message in error.value.message
+    assert error.value.line == line
 
 
 def test_file_errors(tmp_path: Path) -> None:
@@ -158,3 +164,38 @@ def test_windows_scene_encoding(tmp_path: Path) -> None:
 def test_bom_is_only_allowed_at_the_beginning() -> None:
     with pytest.raises(SceneError, match="Строка 4 — Неизвестный элемент"):
         parse_scene_text(BASE + "\ufeffsp 0,0,3 2 255,0,0")
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+def test_encoding_error_line(tmp_path: Path, newline: bytes) -> None:
+    path = tmp_path / "сцена.rt"
+    prefix = "# пример".encode("utf-8-sig") + newline * 2 + b"sp "
+    path.write_bytes(prefix + b"\xff")
+    with pytest.raises(SceneError) as error:
+        parse_scene_file(path)
+    assert error.value.line == 3
+    assert f"байте {len(prefix) + 1}" in error.value.message
+
+
+@pytest.mark.parametrize(
+    "index,source",
+    [(0, "фонового света"), (2, "источника света")],
+)
+def test_brightness_error_points_to_source(index: int, source: str) -> None:
+    lines = BASE.splitlines()
+    lines[index] = lines[index].replace("0.2 ", "1.5 ").replace("0.8 ", "1.5 ")
+    with pytest.raises(SceneError) as error:
+        parse_scene_text("\n".join(lines))
+    assert error.value.line == index + 1
+    assert source in error.value.message
+    assert "1.5" in error.value.message
+
+
+def test_normalized_plane_and_cylinder() -> None:
+    scene = parse_scene_text(
+        BASE + "pl 0,0,0 0,0.3,0.4 1,2,3\ncy 0,1,0 -0.3,0,0.4 2 2 3,2,1"
+    )
+    plane, cylinder = scene.objects
+    assert isinstance(plane, Plane) and isinstance(cylinder, Cylinder)
+    assert plane.normal == pytest.approx((0, 0.6, 0.8))
+    assert cylinder.axis == pytest.approx((-0.6, 0, 0.8))
