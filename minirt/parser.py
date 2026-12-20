@@ -240,11 +240,16 @@ def parse_scene_file(path: str | Path) -> Scene:
     if file.suffix != ".rt":
         raise SceneError("Файл сцены должен иметь расширение .rt")
 
+    data = file.read_bytes()
     try:
-        text = file.read_text(encoding="utf-8")
+        text = data.decode("utf-8")
     except UnicodeDecodeError as error:
+        # CRLF считается одним переводом строки, как при разборе текста.
+        prefix = data[: error.start].decode("utf-8")
+        line = len((prefix + "?").splitlines())
         raise SceneError(
-            f"Не удалось прочитать сцену в кодировке UTF-8. Ошибка в байте {error.start + 1}"
+            f"Не удалось прочитать сцену в кодировке UTF-8. Ошибка в байте {error.start + 1}",
+            line,
         ) from None
 
     return parse_scene_text(text)

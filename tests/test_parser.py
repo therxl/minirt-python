@@ -159,3 +159,14 @@ def test_windows_scene_encoding(tmp_path: Path) -> None:
 def test_bom_is_only_allowed_at_the_beginning() -> None:
     with pytest.raises(SceneError, match="Строка 4 — Неизвестный элемент"):
         parse_scene_text(BASE + "\ufeffsp 0,0,3 2 255,0,0")
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+def test_encoding_error_line(tmp_path: Path, newline: bytes) -> None:
+    path = tmp_path / "сцена.rt"
+    prefix = "# пример".encode("utf-8-sig") + newline * 2 + b"sp "
+    path.write_bytes(prefix + b"\xff")
+    with pytest.raises(SceneError) as error:
+        parse_scene_file(path)
+    assert error.value.line == 3
+    assert f"байте {len(prefix) + 1}" in error.value.message
