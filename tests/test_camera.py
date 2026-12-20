@@ -190,3 +190,13 @@ def test_near_vertical_camera_keeps_orientation(vertical: float, sign: float) ->
         assert camera.right == pytest.approx((sign, 0.0, 0.0))
         assert camera.ray_for_pixel(2, 1).direction[0] * sign > 0
         assert camera.ray_directions()[1, 2, 0] * sign > 0
+
+
+def test_corner_rays_use_horizontal_fov() -> None:
+    # При угле 90° и размере 5×3 центр углового пикселя смещён
+    # от оптической оси на 4/5 по горизонтали и 2/5 по вертикали.
+    camera = make_camera(width=5, height=3, fov=90)
+    for x, y, dx, dy in [(0, 0, -4, 2), (4, 2, 4, -2)]:
+        right, up, forward = camera.ray_for_pixel(x, y).direction
+        assert right / forward == pytest.approx(dx / 5)
+        assert up / forward == pytest.approx(dy / 5)
