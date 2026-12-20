@@ -184,3 +184,13 @@ def test_brightness_error_points_to_source(index: int, source: str) -> None:
     assert error.value.line == index + 1
     assert source in error.value.message
     assert "1.5" in error.value.message
+
+
+def test_normalized_plane_and_cylinder() -> None:
+    scene = parse_scene_text(
+        BASE + "pl 0,0,0 0,0.3,0.4 1,2,3\ncy 0,1,0 -0.3,0,0.4 2 2 3,2,1"
+    )
+    plane, cylinder = scene.objects
+    assert isinstance(plane, Plane) and isinstance(cylinder, Cylinder)
+    assert plane.normal == pytest.approx((0, 0.6, 0.8))
+    assert cylinder.axis == pytest.approx((-0.6, 0, 0.8))

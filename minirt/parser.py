@@ -1,9 +1,10 @@
 """Чтение и проверка элементов сцены в формате .rt."""
 
-from math import hypot, isfinite, radians
+from math import isfinite, radians
 from pathlib import Path
 
 from minirt.errors import SceneError
+from minirt.math3d import normalize
 from minirt.scene import (
     Ambient,
     Camera,
@@ -51,15 +52,10 @@ def _direction(value: str, line: int) -> Vec3:
             "Компоненты направления должны лежать в диапазоне от −1 до 1", line
         )
 
-    scale = max(abs(x), abs(y), abs(z))
-
-    if scale == 0:
-        raise SceneError("Направление нельзя задавать нулевым вектором", line)
-
-    x, y, z = x / scale, y / scale, z / scale
-    length = hypot(x, y, z)
-
-    return x / length, y / length, z / length
+    try:
+        return normalize((x, y, z))
+    except ValueError as error:
+        raise SceneError(str(error), line) from None
 
 
 def _color(value: str, line: int) -> Color:
